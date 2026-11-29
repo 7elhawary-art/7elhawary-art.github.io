@@ -187,7 +187,7 @@ function viewCheckout() {
         ${paym('instapay', 'InstaPay', isAr() ? 'تحويل فوري على رقم إنستاباي' : 'Instant transfer', pay)}
         ${paym('bank', t('payBank'), t('payBankS'), pay)}
         <div id="cerr" class="err"></div>
-        <button class="btn wide" style="margin-top:12px" onclick="placeOrder()">${t('placeOrder')} — ${nf(total)} ${cur()}</button>
+        ${DB.live ? `<button class="btn wide" style="margin-top:12px" onclick="placeOrder()">${t('placeOrder')} — ${nf(total)} ${cur()}</button>` : '<div class="okbox" style="margin-top:12px;text-align:center">الطلب أونلاين قريبًا — نجهّز المجموعة الآن. تواصل معنا على واتساب لو حابب تطلب.</div>'}
         <p class="hint" style="text-align:center;margin-top:8px">${t('confirmNote')}</p>
       </div>
     </div>
@@ -215,6 +215,7 @@ function saveForm() {
 }
 async function placeOrder() {
   if (UI.busy) return;
+  if (!DB.live) { const bx = $('#cerr'); if (bx) bx.textContent = 'الطلب أونلاين قريبًا.'; return; }
   saveForm();
   const c = DB.cart;
   const err = [];
