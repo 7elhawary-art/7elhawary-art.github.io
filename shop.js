@@ -152,6 +152,7 @@ function viewCart() {
   </div>`;
 }
 function applyCoupon() {
+  if (DB.live) { toast('الكوبونات غير متاحة حاليًا'); return; }
   const code = ($('#cpn').value || '').trim().toUpperCase();
   const cp = DB.coupons.find(c => c.code === code && c.active);
   if (!cp || cartSubtotal() < cp.min) { toast(t('couponBad')); return; }
@@ -212,7 +213,8 @@ function saveForm() {
   DB.cart.name = g('f_name'); DB.cart.phone = g('f_phone'); DB.cart.city = g('f_city');
   DB.cart.addr = g('f_addr'); DB.cart.notes = g('f_notes');
 }
-function placeOrder() {
+async function placeOrder() {
+  if (UI.busy) return;
   saveForm();
   const c = DB.cart;
   const err = [];
@@ -223,22 +225,39 @@ function placeOrder() {
   if (!c.items.length) err.push(t('emptyCart'));
   const box = $('#cerr');
   if (err.length) { if (box) box.innerHTML = err.map(e => '• ' + esc(e)).join('<br>'); return; }
-  // stock check
   for (const i of c.items) {
     const p = DB.products.find(x => x.id === i.pid); const v = p && p.variants.find(x => x.ml === i.ml);
     if (!v || v.stock < i.qty) { if (box) box.textContent = isAr() ? 'الكمية غير متاحة: ' + (p ? pname(p) : '') : 'Not enough stock'; return; }
   }
+  if (DB.live) c.coupon = null;
   const sub = cartSubtotal(); const disc = cartDiscount(sub); const after = sub - disc;
   const ship = shipFeeFor(c.gov, after);
-  DB.counter += 1;
   const order = {
-    id: 'o' + uid(), no: String(DB.counter), ts: Date.now(),
+    id: 'o' + uid(), no: '', ts: Date.now(),
     customer: { name: c.name.trim(), phone: c.phone.trim(), gov: c.gov, city: c.city || '', address: c.addr.trim(), notes: c.notes || '' },
     items: c.items.map(i => { const p = DB.products.find(x => x.id === i.pid); const v = p.variants.find(x => x.ml === i.ml); return { pid: i.pid, ml: i.ml, qty: i.qty, price: v.price, name: p.ar }; }),
     subtotal: sub, discount: disc, ship, total: after + ship, pay: c.pay || 'cod', status: 'new',
     history: [{ status: 'new', ts: Date.now() }]
   };
-  // reserve stock
+  if (DB.live && typeof cloudSendOrder === 'function') {
+    UI.busy = true;
+    const btn = document.querySelector('button[onclick="placeOrder()"]'); if (btn) btn.disabled = true;
+    DB.counter += 1; order.no = String(DB.counter);
+    const res = await cloudSendOrder(order);
+    UI.busy = false; if (btn) btn.disabled = false;
+    if (!res.ok) {
+      DB.counter -= 1;
+      const m = res.network ? 'تعذّر إرسال الطلب. تأكد من الإنترنت وجرّب مرة أخرى.' : (CLOUD_ERR[res.error] || 'تعذّر إتمام الطلب. جرّب مرة أخرى.');
+      const bx = $('#cerr'); if (bx) bx.textContent = m;
+      if (res.error === 'NOT_AVAILABLE' || res.error === 'OUT_OF_STOCK') cloudSync();
+      return;
+    }
+    if (res.order_no) order.no = String(res.order_no);
+    if (res.total != null) { order.total = Number(res.total); order.subtotal = Number(res.subtotal); order.ship = Number(res.shipping); order.discount = 0; }
+    order.synced = true;
+  } else {
+    DB.counter += 1; order.no = String(DB.counter);
+  }
   order.items.forEach(i => { const p = DB.products.find(x => x.id === i.pid); const v = p.variants.find(x => x.ml === i.ml); v.stock = Math.max(0, v.stock - i.qty); });
   DB.orders.unshift(order);
   DB.cart = { items: [], coupon: null, name: c.name, phone: c.phone, gov: c.gov, city: c.city, addr: c.addr, pay: c.pay };
