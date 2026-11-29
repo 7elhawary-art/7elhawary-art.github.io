@@ -1,4 +1,2 @@
 User-agent: *
 Allow: /
-
-Sitemap: https://7elhawary-art.github.io/sitemap.xml
